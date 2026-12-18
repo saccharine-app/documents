@@ -6,7 +6,6 @@ use Filament\Contracts\Plugin;
 use Filament\Panel;
 use Saccharine\Documents\Filament\Pages\DocumentGenerator;
 use Saccharine\Documents\Filament\Pages\DocumentWizard;
-use Saccharine\Documents\Filament\Resources\DocumentTemplateResource;
 
 class SaccharineDocumentsPlugin implements Plugin
 {
@@ -27,15 +26,10 @@ class SaccharineDocumentsPlugin implements Plugin
 
     public function register(Panel $panel): void
     {
-        $panel
-            ->resources([
-                DocumentTemplateResource::class,
-            ])
-            ->pages([
-                DocumentGenerator::class,
-                DocumentWizard::class,
-            ])
-            ->middleware([]);
+        $panel->pages([
+            DocumentGenerator::class,
+            DocumentWizard::class,
+        ]);
     }
 
     public function boot(Panel $panel): void

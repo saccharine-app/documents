@@ -2,29 +2,27 @@
 
 namespace Saccharine\Documents\Filament\Pages;
 
+use Closure;
+use Filament\Forms\Components\CodeEditor;
+use Filament\Forms\Components\CodeEditor\Enums\Language;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Concerns\InteractsWithForms;
+use Filament\Forms\Contracts\HasForms;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Pages\Page;
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
-use Filament\Forms\Contracts\HasForms;
-use Filament\Forms\Concerns\InteractsWithForms;
-use Filament\Forms\Form;
-use Filament\Forms\Components\CodeEditor;
-use Filament\Forms\Components\CodeEditor\Enums\Language;
-use Filament\Forms\Components\Radio;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\FileUpload;
-use Filament\Notifications\Notification as FilamentNotification;
-use Illuminate\Support\Facades\Storage;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Saccharine\Documents\Services\DocumentEngine;
 use Saccharine\Documents\Support\DemoTemplates;
-use Closure;
+use Saccharine\Templates\Support\TemplateDriverRegistry;
 
 class DocumentGenerator extends Page implements HasForms
 {
@@ -45,6 +43,8 @@ class DocumentGenerator extends Page implements HasForms
 
     public function form(Schema $schema): Schema
     {
+        $registry = app(TemplateDriverRegistry::class);
+
         return $schema
             ->components([
                 Select::make('demo_preset')
@@ -58,52 +58,47 @@ class DocumentGenerator extends Page implements HasForms
                     ->live()
                     ->afterStateUpdated(function (Set $set, ?string $state) {
                         if ($state === 'contractor') {
-                            $set('template_type', 'html_blade');
-                            $set('html_content', DemoTemplates::getContractorHtml());
+                            $set('driver', 'blade');
+                            $set('content', DemoTemplates::getContractorHtml());
                             $set('json_payload', DemoTemplates::getContractorJson());
                         } elseif ($state === 'invoice') {
-                            $set('template_type', 'html_blade');
-                            $set('html_content', DemoTemplates::getSimpleInvoiceHtml());
+                            $set('driver', 'blade');
+                            $set('content', DemoTemplates::getSimpleInvoiceHtml());
                             $set('json_payload', DemoTemplates::getSimpleInvoiceJson());
                         } elseif ($state === 'nda') {
-                            $set('template_type', 'markdown');
-                            $set('html_content', DemoTemplates::getNdaMarkdown());
+                            $set('driver', 'markdown');
+                            $set('content', DemoTemplates::getNdaMarkdown());
                             $set('json_payload', DemoTemplates::getNdaJson());
                         } elseif ($state === 'blank') {
-                            $set('html_content', '');
+                            $set('content', '');
                             $set('json_payload', '{}');
                         }
                     })
                     ->columnSpanFull(),
-                    
+
                 Section::make('1. Template Definition')
                     ->columnSpan(1)
                     ->description('Provide the raw template file or markup.')
                     ->schema([
-                        Select::make('template_type')
-                            ->label('Template Format')
-                            ->options([
-                                'html_blade' => 'HTML / Laravel Blade',
-                                'markdown' => 'Markdown',
-                                'fillable_pdf' => 'Fillable PDF Document',
-                            ])
+                        Select::make('driver')
+                            ->label('Template Driver')
+                            ->options(fn () => $registry->options())
+                            ->default(config('templates.default_driver', 'blade'))
                             ->required()
                             ->live(),
-                        
-                        CodeEditor::make('html_content')
+
+                        CodeEditor::make('content')
                             ->label('Template Content')
-                            ->visible(fn (Get $get) => in_array($get('template_type'), ['html_blade', 'markdown']))
-                            ->required(fn (Get $get) => in_array($get('template_type'), ['html_blade', 'markdown']))
-                            // Dynamically switch the language highlighting based on the selected type
-                            ->language(fn (Get $get) => 
-                                $get('template_type') === 'markdown' ? Language::Markdown : Language::Html)
+                            ->visible(fn (Get $get) => $get('driver') && $registry->has($get('driver')) && $registry->get($get('driver'))->isTextBased())
+                            ->required(fn (Get $get) => $get('driver') && $registry->has($get('driver')) && $registry->get($get('driver'))->isTextBased())
+                            ->language(fn (Get $get) => $get('driver') === 'markdown' ? Language::Markdown : Language::Html)
                             ->columnSpanFull(),
-                        
+
                         FileUpload::make('pdf_template')
                             ->label('Upload Blank Fillable PDF')
                             ->acceptedFileTypes(['application/pdf'])
-                            ->visible(fn (Get $get) => $get('template_type') === 'fillable_pdf')
-                            ->required(fn (Get $get) => $get('template_type') === 'fillable_pdf')
+                            ->visible(fn (Get $get) => $get('driver') === 'fillable_pdf')
+                            ->required(fn (Get $get) => $get('driver') === 'fillable_pdf')
                             ->storeFiles(false),
                     ]),
 
@@ -138,9 +133,9 @@ class DocumentGenerator extends Page implements HasForms
                             ])
                             ->inline()
                             ->live()
-                            ->default('stream')
+                            ->default('stream_inline')
                             ->required(),
-                            
+
                         TextInput::make('email_address')
                             ->label('Recipient Email')
                             ->email()
@@ -151,50 +146,48 @@ class DocumentGenerator extends Page implements HasForms
             ->statePath('data');
     }
 
-    public function generatePdf(DocumentEngine $documentEngine)
+    public function generatePdf(DocumentEngine $documentEngine, TemplateDriverRegistry $registry)
     {
         $state = $this->form->getState();
         $payload = json_decode($state['json_payload'], true);
+        $driver = $state['driver'];
 
         try {
             $pdfContent = null;
 
-            if (in_array($state['template_type'], ['html_blade', 'markdown'])) {
-                // Call the service for markup
+            if ($registry->get($driver)->isTextBased()) {
                 $pdfContent = $documentEngine->generateFromMarkup(
-                    $state['html_content'], 
-                    $payload, 
-                    $state['template_type']
+                    $state['content'],
+                    $payload,
+                    $driver
                 );
-            } elseif ($state['template_type'] === 'fillable_pdf') {
+            } elseif ($driver === 'fillable_pdf') {
                 // Filament returns an array of files even if multiple() isn't set
                 $uploadedFiles = $state['pdf_template'] ?? [];
-                $uploadedFile = is_array($uploadedFiles) ? 
-                    array_values($uploadedFiles)[0] ?? null : $uploadedFiles;
+                $uploadedFile = is_array($uploadedFiles)
+                    ? array_values($uploadedFiles)[0] ?? null
+                    : $uploadedFiles;
 
-                if (!$uploadedFile) {
+                if (! $uploadedFile) {
                     throw new \Exception('Please upload a fillable PDF template.');
                 }
-                
+
                 // Extract the absolute path straight from the Livewire temporary file
                 $fullPath = $uploadedFile->getRealPath();
-                
-                if (!file_exists($fullPath)) {
+
+                if (! file_exists($fullPath)) {
                     throw new \Exception("Uploaded template file not found at: {$fullPath}");
                 }
-                
+
                 // Feed the engine
                 $pdfContent = $documentEngine->generateFromFillablePdf($fullPath, $payload);
-                
-                // No manual Storage::delete() needed!
             }
 
-            if (!$pdfContent) {
+            if (! $pdfContent) {
                 throw new \Exception('No PDF document content was returned.');
             }
 
             return $this->handleOutput($pdfContent, $state);
-
         } catch (\Throwable $e) {
             // Catching Throwable instead of Exception prevents Blade parsing errors from crashing the page
             FilamentNotification::make()
@@ -231,43 +224,35 @@ class DocumentGenerator extends Page implements HasForms
         // Method C: Static Public URL (Writes to disk, requires storage:link)
         if ($state['output_method'] === 'stream_url') {
             $tempFilename = 'preview_' . Str::uuid() . '.pdf';
-            
-            try {
-                if (!Storage::disk('public')->exists('temp_previews')) {
-                    Storage::disk('public')->makeDirectory('temp_previews');
-                }
-                Storage::disk('public')->put('temp_previews/' . $tempFilename, $pdfContent);
-            } catch (\Exception $writeException) {
-                throw new \Exception('Storage error: ' . $writeException->getMessage());
+
+            if (! Storage::disk('public')->exists('temp_previews')) {
+                Storage::disk('public')->makeDirectory('temp_previews');
             }
 
-            $url = asset('storage/temp_previews/' . $tempFilename);
-            $this->redirect($url);
-            
+            Storage::disk('public')->put('temp_previews/' . $tempFilename, $pdfContent);
+
+            $this->redirect(asset('storage/temp_previews/' . $tempFilename));
+
             return;
         }
 
         // Method D: Email Routing
         if ($state['output_method'] === 'email') {
             $email = $state['email_address'];
-            
-            try {
-                Mail::raw("Please find your generated document attached.", function ($message) use ($email, $pdfContent, $filename) {
-                    $message->to($email)
-                        ->subject("Saccharine Generated Document")
-                        ->attachData($pdfContent, $filename, [
-                            'mime' => 'application/pdf',
-                        ]);
-                });
 
-                FilamentNotification::make()
-                    ->title('Email Sent')
-                    ->body('The generated PDF was sent to ' . $email)
-                    ->success()
-                    ->send();
-            } catch (\Exception $mailException) {
-                throw new \Exception('SMTP Error: ' . $mailException->getMessage());
-            }
+            Mail::raw('Please find your generated document attached.', function ($message) use ($email, $pdfContent, $filename) {
+                $message->to($email)
+                    ->subject('Saccharine Generated Document')
+                    ->attachData($pdfContent, $filename, [
+                        'mime' => 'application/pdf',
+                    ]);
+            });
+
+            FilamentNotification::make()
+                ->title('Email Sent')
+                ->body('The generated PDF was sent to ' . $email)
+                ->success()
+                ->send();
         }
     }
 }
