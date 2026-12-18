@@ -12,8 +12,11 @@ return new class extends Migration
             $table->uuid('id')->primary();
             
             $table->uuidMorphs('documentable'); 
-            
-            $table->foreignUuid('document_template_version_id')->constrained('document_template_versions')->restrictOnDelete();
+
+            $table->foreignUuid('template_version_id')
+                ->constrained('template_versions')
+                ->restrictOnDelete();
+                
             $table->foreignUuid('document_envelope_id')->nullable()->constrained('document_envelopes')->nullOnDelete();
             
             $table->enum('status', ['draft', 'generated', 'signed', 'voided']);

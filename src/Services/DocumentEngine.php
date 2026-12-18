@@ -2,43 +2,61 @@
 
 namespace Saccharine\Documents\Services;
 
-use Saccharine\Documents\Interfaces\HtmlToPdfInterface;
 use Saccharine\Documents\Interfaces\FillablePdfInterface;
-use Illuminate\Support\Facades\Blade;
-use Illuminate\Support\Str;
+use Saccharine\Documents\Interfaces\HtmlToPdfInterface;
+use Saccharine\Templates\Models\TemplateVersion;
+use Saccharine\Templates\Support\TemplateContext;
+use Saccharine\Templates\TemplateEngine;
 
 class DocumentEngine
 {
-    /**
-     * Inject the specific rendering interfaces.
-     */
     public function __construct(
+        protected TemplateEngine $templates,
         protected HtmlToPdfInterface $htmlEngine,
-        protected FillablePdfInterface $fillableEngine
+        protected FillablePdfInterface $fillableEngine,
     ) {}
 
     /**
-     * Hydrate markup with data and compile it into a PDF string.
+     * Render a stored TemplateVersion into PDF bytes.
+     *
+     * @param  array<string, mixed>  $input
      */
-    public function generateFromMarkup(string $content, array $payload, string $format = 'html_blade'): string
-    {
-        $compiledHtml = '';
+    public function renderVersion(
+        TemplateVersion $version,
+        ?TemplateContext $context = null,
+        array $input = [],
+    ): string {
+        $output = $this->templates->renderVersion($version, $context, $input);
 
-        if ($format === 'html_blade') {
-            // Hydrate the Blade template with the payload
-            $compiledHtml = Blade::render($content, $payload);
-        } elseif ($format === 'markdown') {
-            // Allow Blade variables inside the Markdown before parsing to HTML
-            $compiledBlade = Blade::render($content, $payload);
-            $compiledHtml = Str::markdown($compiledBlade);
+        if ($version->driver === 'fillable_pdf') {
+            return $output;
         }
 
-        // Pass the hydrated string to the rendering engine (e.g., Gotenberg)
+        return $this->htmlEngine->convertHtml($output);
+    }
+
+    /**
+     * Hydrate ad-hoc markup via TemplateEngine and convert it to a PDF.
+     *
+     * @param  TemplateContext|array<string, mixed>  $payload
+     */
+    public function generateFromMarkup(
+        string $content,
+        TemplateContext|array $payload,
+        string $format = 'blade',
+    ): string {
+        // Keep backwards compatibility if a caller still passes 'html_blade'
+        $driver = $format === 'html_blade' ? 'blade' : $format;
+
+        $compiledHtml = $this->templates->renderRaw($content, $payload, $driver);
+
         return $this->htmlEngine->convertHtml($compiledHtml);
     }
 
     /**
      * Map data to a fillable PDF using the injected engine (e.g., PDFtk).
+     *
+     * @param  array<string, mixed>  $payload
      */
     public function generateFromFillablePdf(string $templatePath, array $payload): string
     {

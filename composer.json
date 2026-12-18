@@ -6,8 +6,15 @@
     "type": "library",
     "require": {
         "php": "^8.4",
-        "illuminate/support": "^13.0"
+        "illuminate/support": "^13.0",
+        "saccharine/templates": "dev-main"
     },
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/saccharine-app/templates"
+        }
+    ],
     "extra": {
         "laravel": {
             "providers": [

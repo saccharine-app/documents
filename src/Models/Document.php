@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Saccharine\Templates\Models\TemplateVersion;
 
 class Document extends Model
 {
@@ -26,11 +27,11 @@ class Document extends Model
     }
 
     /**
-     * Get the specific historical template version used to generate this artifact.
+     * Get the specific template version used to generate this artifact.
      */
     public function templateVersion(): BelongsTo
     {
-        return $this->belongsTo(DocumentTemplateVersion::class, 'document_template_version_id');
+        return $this->belongsTo(TemplateVersion::class, 'template_version_id');
     }
 
     /**

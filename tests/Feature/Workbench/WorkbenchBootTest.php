@@ -1,30 +1,28 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use Saccharine\Documents\DocumentsServiceProvider;
 use Saccharine\Documents\Interfaces\FillablePdfInterface;
 use Saccharine\Documents\Interfaces\HtmlToPdfInterface;
-use Saccharine\Documents\Models\DocumentCategory;
-use Saccharine\Documents\Models\DocumentTemplate;
 use Saccharine\Documents\Services\DocumentEngine;
+use Saccharine\Templates\Models\Template;
+use Saccharine\Templates\Models\TemplateCategory;
+use Saccharine\Templates\Support\TemplateDriverRegistry;
+use Saccharine\Templates\TemplatesServiceProvider;
 use Workbench\App\Services\FakeFillablePdfService;
 use Workbench\App\Services\FakeHtmlToPdfService;
 use Workbench\Database\Seeders\DatabaseSeeder;
 
-/*
-|--------------------------------------------------------------------------
-| Workbench Integration Test
-|--------------------------------------------------------------------------
-|
-| Boots the Documents package inside Orchestra Workbench with no host app.
-| The WorkbenchServiceProvider swaps the real Gotenberg/pdftk engines for
-| in-memory fakes, so the full DocumentEngine pipeline (Blade hydration -> PDF)
-| is exercised without network access or external binaries.
-|
-*/
+it('boots both the templates and documents providers via testbench.yaml', function () {
+    expect($this->app->getProviders(TemplatesServiceProvider::class))->not->toBeEmpty()
+        ->and($this->app->getProviders(DocumentsServiceProvider::class))->not->toBeEmpty();
+});
 
-it('boots the package provider via testbench.yaml', function () {
-    expect($this->app->getProviders(DocumentsServiceProvider::class))->not->toBeEmpty();
+it('registers the fillable_pdf driver in the shared template driver registry', function () {
+    $registry = app(TemplateDriverRegistry::class);
+
+    expect($registry->has('blade'))->toBeTrue()
+        ->and($registry->has('markdown'))->toBeTrue()
+        ->and($registry->has('fillable_pdf'))->toBeTrue();
 });
 
 it('binds the workbench fake PDF engines instead of the real ones', function () {
@@ -39,28 +37,35 @@ it('generates a PDF from a Blade template through the container-resolved engine'
 
     // The fake engine prefixes a PDF header and embeds a hash of the hydrated HTML.
     expect($result)
-        ->toStartWith("%PDF-FAKE")
+        ->toStartWith('%PDF-FAKE')
         ->toContain(sha1('<h1>Hello Wayne</h1>'));
 });
 
 it('generates a PDF from markdown through the container-resolved engine', function () {
     $engine = app(DocumentEngine::class);
 
-    $result = $engine->generateFromMarkup("# Contract\nClient: {{ \$client }}", ['client' => 'Acme'], 'markdown');
+    $result = $engine->generateFromMarkup("# Contract\n\nClient: {{ \$client }}", ['client' => 'Acme'], 'markdown');
 
-    expect($result)->toStartWith("%PDF-FAKE");
+    expect($result)->toStartWith('%PDF-FAKE');
 });
 
-it('runs the package migrations and workbench seeder', function () {
+it('runs the package migrations, workbench seeder, and renders a stored template version', function () {
     $this->seed(DatabaseSeeder::class);
 
-    $category = DocumentCategory::where('name', 'Workbench Contracts')->first();
+    $category = TemplateCategory::where('name', 'Workbench Contracts')->first();
     expect($category)->not->toBeNull();
 
-    $template = DocumentTemplate::where('name', 'Workbench NDA')->first();
+    $template = Template::where('name', 'Workbench NDA')->first();
     expect($template)->not->toBeNull()
         ->and($template->activeVersion())->not->toBeNull()
         ->and($template->activeVersion()->status)->toBe('published');
+
+    $pdf = app(DocumentEngine::class)->renderVersion(
+        $template->activeVersion(),
+        input: ['client' => 'Wayne Enterprises'],
+    );
+
+    expect($pdf)->toStartWith('%PDF-FAKE');
 });
 
 it('registers the Filament pages in the workbench panel', function () {

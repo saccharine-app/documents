@@ -3,9 +3,9 @@
 namespace Workbench\Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Saccharine\Documents\Models\DocumentCategory;
-use Saccharine\Documents\Models\DocumentTemplate;
-use Saccharine\Documents\Models\DocumentTemplateVersion;
+use Saccharine\Templates\Models\TemplateCategory;
+use Saccharine\Templates\Models\Template;
+use Saccharine\Templates\Models\TemplateVersion;
 
 class DatabaseSeeder extends Seeder
 {
@@ -16,13 +16,13 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $category = DocumentCategory::firstOrCreate(
+        $category = TemplateCategory::firstOrCreate(
             ['name' => 'Workbench Contracts'],
         );
 
-        $template = DocumentTemplate::firstOrCreate(
+        $template = Template::firstOrCreate(
             [
-                'document_category_id' => $category->id,
+                'template_category_id' => $category->id,
                 'name' => 'Workbench NDA',
             ],
             ['is_active' => true],
@@ -34,11 +34,11 @@ class DatabaseSeeder extends Seeder
             ],
             [
                 'status' => 'published',
-                'type' => 'blade_view',
-                'view_name' => 'workbench::nda',
-                'content' => ['title' => 'Workbench NDA', 'body' => 'Mutual non-disclosure.'],
+                'driver' => 'blade',
+                'content' => '...',
                 'effective_from' => null,
                 'effective_until' => null,
+                'resolver_class' => null,
             ],
         );
     }

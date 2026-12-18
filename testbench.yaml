@@ -1,6 +1,7 @@
 laravel: '@testbench'
 
 providers:
+  - Saccharine\Templates\TemplatesServiceProvider
   - Saccharine\Documents\DocumentsServiceProvider
   - Workbench\App\Providers\WorkbenchServiceProvider
   # The Filament panel below is optional and only loads when Filament is

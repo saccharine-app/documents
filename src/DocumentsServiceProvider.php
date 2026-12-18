@@ -8,6 +8,8 @@ use Saccharine\Documents\Interfaces\HtmlToPdfInterface;
 use Saccharine\Documents\Interfaces\FillablePdfInterface;
 use Saccharine\Documents\Services\GotenbergService;
 use Saccharine\Documents\Services\PdftkService;
+use Saccharine\Documents\Drivers\FillablePdfDriver;
+use Saccharine\Templates\Support\TemplateDriverRegistry;
 
 class DocumentsServiceProvider extends ServiceProvider
 {
@@ -56,5 +58,10 @@ class DocumentsServiceProvider extends ServiceProvider
 
         // Register package views (e.g., resources/views mapped to 'saccharine-documents')
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'saccharine-documents');
+
+        if ($this->app->bound(TemplateDriverRegistry::class)) {
+            $this->app->make(TemplateDriverRegistry::class)
+                ->register('fillable_pdf', FillablePdfDriver::class);
+        }
     }
 }
